@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Word regex filter</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Manrope:wght@500;700&display=swap');
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#101418);--fg:light-dark(#101418,#eef0f2);--muted:light-dark(#5b6570,#9aa4ae);--line:light-dark(#dde1e5,#2a3138);--accent:light-dark(#101418,#ffd84a);--hl:light-dark(#ffd84a,transparent);--err:light-dark(#b3261e,#f2938c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.4 Manrope,system-ui,sans-serif;overflow-x:clip}
+header{position:sticky;top:0;background:var(--bg);border-bottom:1px solid var(--line);padding:16px 16px 10px}
+.wrap{max-width:900px;margin:0 auto}
+h1{font-size:clamp(22px,4vw,32px);font-weight:700;line-height:1.1;margin:0 0 12px}
+.field{min-height:48px;display:flex;align-items:center;border:1px solid var(--line);border-radius:8px;background:transparent;padding:0 12px}
+.field:focus-within{border-color:var(--accent)}
+.field span{font:15px ui-monospace,Menlo,Consolas,monospace;color:var(--muted)}
+input{flex:1;border:0;background:transparent;color:var(--fg);font:17px ui-monospace,Menlo,Consolas,monospace;padding:11px 4px;outline:none;min-width:0}
+#status{font-size:13px;color:var(--muted);margin-top:8px;min-height:1.4em}
+#status.err{color:var(--err)}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:10px 14px;margin-top:10px}
+.row label{display:block;font-size:13px;color:var(--muted);margin-bottom:4px}
+.row .field input{font-size:16px;padding:9px 4px}
+.len{display:flex;justify-content:space-between;font-size:13px;color:var(--muted)}
+.len b{color:var(--fg)}
+.dual{position:relative;height:44px}
+.dual::before{content:"";position:absolute;left:0;right:0;top:20px;height:4px;border-radius:2px;background:var(--line)}
+.dual i{position:absolute;top:20px;height:4px;border-radius:2px;background:var(--fg)}
+.dual input{position:absolute;inset:0;width:100%;margin:0;padding:0;background:none;pointer-events:none;-webkit-appearance:none;appearance:none;height:44px}
+.dual input::-webkit-slider-thumb{-webkit-appearance:none;pointer-events:auto;width:24px;height:24px;border-radius:50%;background:var(--bg);border:3px solid var(--fg);cursor:pointer}
+.dual input::-moz-range-thumb{pointer-events:auto;width:18px;height:18px;border-radius:50%;background:var(--bg);border:3px solid var(--fg);cursor:pointer}
+.dual input::-moz-range-track{background:none}
+.dual input:focus-visible::-webkit-slider-thumb{outline:3px solid var(--accent);outline-offset:2px}
+.dual input:focus-visible::-moz-range-thumb{outline:3px solid var(--accent);outline-offset:2px}
+main{padding:12px 16px 40px}
+ol{list-style:none;margin:0;padding:0;columns:150px auto;column-gap:20px}
+li{font:15px/1.9 ui-monospace,Menlo,Consolas,monospace;break-inside:avoid;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+li b{color:var(--accent);background:var(--hl);font-weight:700}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+<h1>Filter 20,000 common words by regex</h1>
+<label class="field"><span>^</span><input id="re" type="text" placeholder="e.g. (re|un)[a-z]*ing$" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Extended regular expression, anchored at the start"></label>
+<div class="row">
+<div><label for="req">Must contain</label><div class="field"><input id="req" type="text" placeholder="e.g. ae" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></div></div>
+<div><label for="ban">Must not contain</label><div class="field"><input id="ban" type="text" placeholder="e.g. st" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></div></div>
+<div><div class="len"><span>Length</span><b id="lenout"></b></div>
+<div class="dual"><i id="track"></i><input id="lo" type="range" min="1" max="18" value="1" aria-label="Minimum word length"><input id="hi" type="range" min="1" max="18" value="18" aria-label="Maximum word length"></div></div>
+</div>
+<div id="status" role="status"></div>
+</div></header>
+<main><div class="wrap"><ol id="out"></ol></div></main>
+<script>
+{
+let WORDS = [];
+const LIMIT = 200;
+const $ = id => document.getElementById(id);
+const req = $('req'), ban = $('ban'), lo = $('lo'), hi = $('hi'), lenout = $('lenout'), track = $('track');
+const input = document.getElementById('re'), out = document.getElementById('out'), status = document.getElementById('status');
+
+// Translate POSIX ERE bracket classes ([[:alpha:]] etc.) to JS equivalents.
+const POSIX = {alpha:'a-zA-Z',digit:'0-9',alnum:'a-zA-Z0-9',upper:'A-Z',lower:'a-z',space:'\\s',punct:'!-\\/:-@\\[-`{-~',xdigit:'0-9A-Fa-f',word:'\\w',blank:' \\t'};
+function translate(src){
+  return src.replace(/\[:(\w+):\]/g, (m, name) => {
+    if (!(name in POSIX)) throw new Error('unknown character class [:' + name + ':]');
+    return POSIX[name];
+  });
+}
+
+function esc(s){return s.replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));}
+
+function render(){
+  const src = input.value;
+  let re;
+  try { re = new RegExp('^(?:' + translate(src) + ')'); }
+  catch (e) { status.textContent = 'Invalid expression: ' + e.message.replace(/^Invalid regular expression: /, ''); status.className = 'err'; return; }
+  status.className = '';
+  // Required letters count with multiplicity ("ee" needs two e's); non-letters ignored.
+  const need = {};
+  for (const c of req.value.toLowerCase().replace(/[^a-z]/g, '')) need[c] = (need[c] || 0) + 1;
+  const needs = Object.entries(need);
+  const banned = new Set(ban.value.toLowerCase().replace(/[^a-z]/g, ''));
+  let a = +lo.value, b = +hi.value;
+  if (a > b) [a, b] = [b, a];
+  const max = +hi.max;
+  lenout.textContent = a === b ? a + ' letters' : (a === 1 && b === max ? 'any' : a + '–' + b + ' letters');
+  const pa = (a - 1) / (max - 1) * 100, pb = (b - 1) / (max - 1) * 100;
+  track.style.left = 'calc(12px + (100% - 24px) * ' + pa / 100 + ')';
+  track.style.width = 'calc((100% - 24px) * ' + (pb - pa) / 100 + ')';
+  const ok = w => {
+    if (w.length < a || w.length > b) return false;
+    for (const c of w) if (banned.has(c)) return false;
+    for (const [c, n] of needs) if (w.split(c).length - 1 < n) return false;
+    return true;
+  };
+  const hits = [];
+  let total = 0;
+  for (const w of WORDS) {
+    if (!ok(w)) continue;
+    const m = re.exec(w);
+    if (m) { total++; if (hits.length < LIMIT) hits.push([w, m[0].length]); }
+  }
+  out.innerHTML = hits.map(([w, n]) => '<li><b>' + esc(w.slice(0, n)) + '</b>' + esc(w.slice(n)) + '</li>').join('');
+  status.textContent = total === 0 ? 'No matches'
+    : total.toLocaleString() + ' match' + (total === 1 ? '' : 'es') + (total > LIMIT ? ' · showing first ' + LIMIT : '');
+}
+for (const el of [input, req, ban, lo, hi]) el.addEventListener('input', render);
+status.textContent = 'Loading words…';
+fetch('words.json').then(r => r.json()).then(w => { WORDS = w; render(); })
+  .catch(() => { status.textContent = 'Could not load the word list.'; status.className = 'err'; });
+input.focus();
+}
+</script>
+</body>
+</html>
