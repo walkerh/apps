@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Tetris</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 12px;
+    background: #111; color: #eee; font-family: system-ui, sans-serif;
+    touch-action: manipulation; user-select: none; -webkit-user-select: none;
+  }
+  #wrap { display: flex; gap: 14px; align-items: flex-start; }
+  canvas { background: #000; border: 2px solid #444; display: block; }
+  #board { width: min(60vw, 300px); height: auto; }
+  #side { display: flex; flex-direction: column; gap: 10px; min-width: 90px; }
+  #side div { font-size: 14px; }
+  #side b { display: block; font-size: 20px; }
+  #next { width: 80px; height: 80px; }
+  #controls { display: grid; grid-template-columns: repeat(4, 64px); gap: 8px; }
+  #controls button {
+    height: 56px; font-size: 16px; font-weight: bold; border: none; border-radius: 10px;
+    background: #333; color: #eee;
+  }
+  #controls button:active { background: #555; }
+  #startBtn { padding: 8px 16px; font-size: 16px; border-radius: 8px; border: none; background: #2a7; color: #fff; }
+  #help { font-size: 12px; color: #888; text-align: center; }
+</style>
+</head>
+<body>
+  <div id="wrap">
+    <canvas id="board" width="300" height="600"></canvas>
+    <div id="side">
+      <div>Score<b id="score">0</b></div>
+      <div>Lines<b id="lines">0</b></div>
+      <div>Level<b id="level">1</b></div>
+      <div>Next<canvas id="next" width="80" height="80"></canvas></div>
+      <button id="startBtn">Start</button>
+    </div>
+  </div>
+  <div id="controls">
+    <button data-a="left">◀</button>
+    <button data-a="rotate">Rotate</button>
+    <button data-a="right">▶</button>
+    <button data-a="drop">Drop</button>
+    <button data-a="down" style="grid-column: 2 / span 2">▼ Down</button>
+    <button id="pauseBtn">Pause</button>
+  </div>
+  <div id="help">Keys: ← → move · ↑ rotate · ↓ soft drop · Space hard drop · P pause</div>
+
+<script>
+const COLS = 10, ROWS = 20, SIZE = 30;
+const board = document.getElementById('board');
+const ctx = board.getContext('2d');
+const nextCtx = document.getElementById('next').getContext('2d');
+
+const COLORS = [null, '#0ff', '#00f', '#f80', '#ff0', '#0f0', '#a0f', '#f00'];
+const SHAPES = [
+  null,
+  [[0,0,0,0],[1,1,1,1],[0,0,0,0],[0,0,0,0]], // I
+  [[2,0,0],[2,2,2],[0,0,0]],                 // J
+  [[0,0,3],[3,3,3],[0,0,0]],                 // L
+  [[4,4],[4,4]],                             // O
+  [[0,5,5],[5,5,0],[0,0,0]],                 // S
+  [[0,6,0],[6,6,6],[0,0,0]],                 // T
+  [[7,7,0],[0,7,7],[0,0,0]],                 // Z
+];
+
+let grid, piece, nextType, score, lines, level, dropInterval, dropCounter, lastTime, running, paused, gameOver, bag = [];
+
+function newGrid() { return Array.from({length: ROWS}, () => Array(COLS).fill(0)); }
+
+function randomType() {
+  if (!bag.length) {
+    bag = [1,2,3,4,5,6,7];
+    for (let i = bag.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [bag[i], bag[j]] = [bag[j], bag[i]];
+    }
+  }
+  return bag.pop();
+}
+
+function spawn() {
+  const type = nextType ?? randomType();
+  nextType = randomType();
+  const shape = SHAPES[type].map(r => r.slice());
+  piece = { shape, x: Math.floor((COLS - shape[0].length) / 2), y: type === 1 ? -1 : 0 };
+  if (collides(piece.shape, piece.x, piece.y)) endGame();
+  drawNext();
+}
+
+function collides(shape, ox, oy) {
+  for (let y = 0; y < shape.length; y++)
+    for (let x = 0; x < shape[y].length; x++) {
+      if (!shape[y][x]) continue;
+      const nx = ox + x, ny = oy + y;
+      if (nx < 0 || nx >= COLS || ny >= ROWS) return true;
+      if (ny >= 0 && grid[ny][nx]) return true;
+    }
+  return false;
+}
+
+function rotate(shape) {
+  return shape[0].map((_, i) => shape.map(row => row[i]).reverse());
+}
+
+function tryRotate() {
+  const r = rotate(piece.shape);
+  for (const kick of [0, -1, 1, -2, 2]) {
+    if (!collides(r, piece.x + kick, piece.y)) {
+      piece.shape = r; piece.x += kick; return;
+    }
+  }
+}
+
+function move(dx) {
+  if (!collides(piece.shape, piece.x + dx, piece.y)) piece.x += dx;
+}
+
+function softDrop() {
+  if (!collides(piece.shape, piece.x, piece.y + 1)) { piece.y++; score += 1; }
+  else lock();
+  dropCounter = 0;
+  updateHud();
+}
+
+function hardDrop() {
+  let d = 0;
+  while (!collides(piece.shape, piece.x, piece.y + 1)) { piece.y++; d++; }
+  score += d * 2;
+  lock();
+  updateHud();
+}
+
+function lock() {
+  piece.shape.forEach((row, y) => row.forEach((v, x) => {
+    if (v && piece.y + y >= 0) grid[piece.y + y][piece.x + x] = v;
+  }));
+  if (piece.shape.some((row, y) => row.some(v => v) && piece.y + y < 0)) { endGame(); return; }
+  clearLines();
+  spawn();
+}
+
+function clearLines() {
+  let cleared = 0;
+  for (let y = ROWS - 1; y >= 0; y--) {
+    if (grid[y].every(v => v)) {
+      grid.splice(y, 1);
+      grid.unshift(Array(COLS).fill(0));
+      cleared++; y++;
+    }
+  }
+  if (cleared) {
+    score += [0, 100, 300, 500, 800][cleared] * level;
+    lines += cleared;
+    level = Math.floor(lines / 10) + 1;
+    dropInterval = Math.max(80, 800 - (level - 1) * 70);
+  }
+}
+
+function ghostY() {
+  let y = piece.y;
+  while (!collides(piece.shape, piece.x, y + 1)) y++;
+  return y;
+}
+
+function drawCell(c, x, y, color, size, alpha = 1) {
+  c.globalAlpha = alpha;
+  c.fillStyle = color;
+  c.fillRect(x * size, y * size, size - 1, size - 1);
+  c.globalAlpha = 1;
+}
+
+function draw() {
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, board.width, board.height);
+  ctx.strokeStyle = '#151515';
+  for (let x = 0; x <= COLS; x++) { ctx.beginPath(); ctx.moveTo(x*SIZE,0); ctx.lineTo(x*SIZE,ROWS*SIZE); ctx.stroke(); }
+  for (let y = 0; y <= ROWS; y++) { ctx.beginPath(); ctx.moveTo(0,y*SIZE); ctx.lineTo(COLS*SIZE,y*SIZE); ctx.stroke(); }
+
+  grid.forEach((row, y) => row.forEach((v, x) => { if (v) drawCell(ctx, x, y, COLORS[v], SIZE); }));
+
+  if (piece && !gameOver) {
+    const gy = ghostY();
+    piece.shape.forEach((row, y) => row.forEach((v, x) => {
+      if (!v) return;
+      if (gy + y >= 0) drawCell(ctx, piece.x + x, gy + y, COLORS[v], SIZE, 0.2);
+      if (piece.y + y >= 0) drawCell(ctx, piece.x + x, piece.y + y, COLORS[v], SIZE);
+    }));
+  }
+
+  if (paused || gameOver || !running) {
+    ctx.fillStyle = 'rgba(0,0,0,0.6)';
+    ctx.fillRect(0, 0, board.width, board.height);
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 28px system-ui';
+    ctx.textAlign = 'center';
+    const msg = gameOver ? 'GAME OVER' : paused ? 'PAUSED' : 'TETRIS';
+    ctx.fillText(msg, board.width / 2, board.height / 2);
+    ctx.font = '16px system-ui';
+    if (!paused) ctx.fillText('Press Start or Enter', board.width / 2, board.height / 2 + 30);
+  }
+}
+
+function drawNext() {
+  const s = 20;
+  nextCtx.fillStyle = '#000';
+  nextCtx.fillRect(0, 0, 80, 80);
+  const shape = SHAPES[nextType];
+  const offX = (4 - shape[0].length) / 2, offY = (4 - shape.length) / 2;
+  shape.forEach((row, y) => row.forEach((v, x) => { if (v) drawCell(nextCtx, x + offX, y + offY, COLORS[v], s); }));
+}
+
+function updateHud() {
+  document.getElementById('score').textContent = score;
+  document.getElementById('lines').textContent = lines;
+  document.getElementById('level').textContent = level;
+}
+
+function start() {
+  grid = newGrid();
+  score = 0; lines = 0; level = 1; dropInterval = 800; dropCounter = 0;
+  bag = []; nextType = null;
+  running = true; paused = false; gameOver = false;
+  pauseBtn.textContent = 'Pause';
+  document.getElementById('startBtn').textContent = 'Restart';
+  spawn();
+  updateHud();
+  lastTime = performance.now();
+}
+
+function endGame() { gameOver = true; running = false; }
+
+function loop(time) {
+  const dt = time - (lastTime || time);
+  lastTime = time;
+  if (running && !paused) {
+    dropCounter += dt;
+    if (dropCounter > dropInterval) {
+      if (!collides(piece.shape, piece.x, piece.y + 1)) piece.y++;
+      else lock();
+      dropCounter = 0;
+    }
+  }
+  draw();
+  requestAnimationFrame(loop);
+}
+
+function act(a) {
+  if (!running || paused) return;
+  if (a === 'left') move(-1);
+  else if (a === 'right') move(1);
+  else if (a === 'rotate') tryRotate();
+  else if (a === 'down') softDrop();
+  else if (a === 'drop') hardDrop();
+}
+
+document.addEventListener('keydown', e => {
+  const map = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'rotate', ArrowDown: 'down', ' ': 'drop' };
+  if (map[e.key]) {
+    e.preventDefault();
+    if (e.repeat && map[e.key] === 'drop') return; // holding Space shouldn't slam piece after piece
+    act(map[e.key]);
+  }
+  else if (e.key === 'p' || e.key === 'P') togglePause();
+  else if (e.key === 'Enter' && !running) start();
+});
+
+const pauseBtn = document.getElementById('pauseBtn');
+function togglePause() {
+  if (!running) return;
+  paused = !paused;
+  pauseBtn.textContent = paused ? 'Resume' : 'Pause';
+}
+pauseBtn.addEventListener('click', e => { togglePause(); e.currentTarget.blur(); });
+
+// Touch/mouse buttons with auto-repeat for move and soft drop
+document.querySelectorAll('#controls button[data-a]').forEach(btn => {
+  let timer;
+  const a = btn.dataset.a;
+  const repeatable = a === 'left' || a === 'right' || a === 'down';
+  const press = e => {
+    e.preventDefault();
+    act(a);
+    if (repeatable) timer = setTimeout(function rep() { act(a); timer = setTimeout(rep, 60); }, 200);
+  };
+  const release = () => clearTimeout(timer);
+  btn.addEventListener('pointerdown', press);
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => btn.addEventListener(ev, release));
+});
+
+// Blur after clicking so Space/Enter go to the game, not back to the Start button (some browsers restart otherwise)
+document.getElementById('startBtn').addEventListener('click', e => { start(); e.currentTarget.blur(); });
+
+grid = newGrid();
+nextType = randomType();
+drawNext();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
