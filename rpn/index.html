@@ -1,0 +1,544 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>RPN Calculator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Narrow:wght@500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday tool, quiet and exact
+   IDEA a pocket scientific calculator: slate slab, raised caps, reflective LCD
+   PICTURE the calculator itself, complete, at the top of the first screen
+   COLOUR page grey; slate body; LCD green-grey; amber f and blue g as the working accents
+   TYPE Archivo Narrow for key legends and title + Share Tech Mono for the LCD
+   LAYOUT wide: LCD band over a 10 by 4 key grid with a tall ENTER; portrait: function rows of 6 over a 4-wide number pad */
+:root{color-scheme:light dark;--bg:light-dark(#e4e6e9,#0f1012);--ink:light-dark(#15171a,#e9eaec);--muted:light-dark(#5a5f66,#9aa0a7);--body:#272a2f;--body2:#1d1f23;--cap:#3a3e45;--capn:#4b5059;--capedge:#16181b;--leg:#f2f1ec;--f:#f0a63e;--g:#6db8ff;--lcd:light-dark(#c3cbb2,#a9b296);--lcdink:#1d2417;--lcdsoft:#4d5843;--gap:clamp(6px,1vw,10px)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{min-height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Archivo Narrow",system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:1060px;margin:0 auto;padding-block:20px 40px;padding-left:max(4vw,16px,env(safe-area-inset-left,0px));padding-right:max(4vw,16px,env(safe-area-inset-right,0px))}
+header{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 18px;margin-bottom:14px}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.05;letter-spacing:-.02em;margin:0;font-weight:700}
+header p{margin:0;color:var(--muted);font-size:16px}
+.calc{background:linear-gradient(180deg,var(--body),var(--body2));border-radius:18px;padding:clamp(12px,2vw,22px);box-shadow:0 1px 0 #ffffff14 inset,0 10px 24px -14px #0008;user-select:none;-webkit-user-select:none;touch-action:manipulation}
+.lcd{background:var(--lcd);color:var(--lcdink);border-radius:8px;padding:10px 14px;box-shadow:inset 0 2px 5px #0006,0 0 0 3px #111316;display:grid;gap:4px 18px;margin-bottom:clamp(12px,2vw,20px);cursor:copy;font-family:"Share Tech Mono",ui-monospace,monospace}
+.stack{display:grid;gap:0 14px;font-size:14px;color:var(--lcdsoft)}
+.stack div{display:flex;justify-content:space-between;gap:10px;white-space:nowrap;overflow:hidden}
+.stack b{font-weight:400;opacity:.8}
+.main{display:grid;align-content:end;gap:2px}
+.ann{display:flex;gap:12px;font-size:13px;min-height:18px;color:var(--lcdsoft);font-family:"Archivo Narrow",sans-serif;font-weight:700;letter-spacing:.02em}
+.ann .on{color:var(--lcdink)}
+.ann .sp{margin-left:auto}
+.x{display:flex;justify-content:flex-end;align-items:baseline;gap:.35em;font-size:clamp(34px,5.4vw,54px);line-height:1.05;white-space:nowrap;overflow:hidden}
+.x .ex{font-size:.62em}
+.x.blink{animation:bl .25s steps(1) 3}
+@keyframes bl{50%{opacity:0}}
+.keys{display:grid;gap:var(--gap)}
+.cell{display:flex;flex-direction:column;gap:3px}
+.fl{height:14px;font-size:12px;line-height:14px;text-align:center;color:var(--f);font-weight:700;white-space:nowrap;overflow:hidden;transition:opacity .1s}
+.cap{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;border:0;border-radius:7px;background:linear-gradient(180deg,#ffffff12,#0000 45%),var(--cap);color:var(--leg);box-shadow:0 2px 0 var(--capedge),0 3px 4px #0006;font:600 clamp(16px,1.8vw,20px)/1 "Archivo Narrow",sans-serif;cursor:pointer;padding:2px 0 3px;transition:transform .05s}
+.cap.num{background:linear-gradient(180deg,#ffffff16,#0000 45%),var(--capn);font-size:clamp(20px,2.3vw,25px)}
+.cap .gl{font-size:12px;font-weight:700;color:var(--g);min-height:13px;line-height:13px;white-space:nowrap;transition:opacity .1s}
+.cap.kf{background:var(--f);color:#2a1a04}
+.cap.kg{background:var(--g);color:#05213d}
+.cap:hover{filter:brightness(1.12)}
+.cap:focus-visible{outline:3px solid var(--g);outline-offset:2px}
+.cap:active,.cap.press{transform:translateY(2px);box-shadow:0 0 0 var(--capedge),0 1px 2px #0006;filter:brightness(1.2)}
+.cell.blank .cap{background:#2f3237;box-shadow:0 2px 0 var(--capedge);cursor:default;filter:none;transform:none}
+.cell.enter .pl{letter-spacing:.06em}
+.calc[data-shift=f] .cap .pl,.calc[data-shift=g] .cap .pl{opacity:.35}
+.calc[data-shift=f] .cap .gl,.calc[data-shift=g] .fl{opacity:.3}
+.calc[data-shift] .kf .pl,.calc[data-shift] .kg .pl{opacity:1}
+.calc[data-shift=f] .fl{text-decoration:underline 2px;text-underline-offset:2px}
+.below{display:grid;gap:14px;margin-top:16px}
+.regs{display:flex;flex-wrap:wrap;gap:6px;font-size:14px}
+.regs span{background:light-dark(#fff,#1b1d20);border:1px solid light-dark(#cfd3d8,#2e3136);border-radius:6px;padding:2px 8px;font-family:"Share Tech Mono",monospace;white-space:nowrap}
+details{border-top:1px solid light-dark(#cdd1d6,#2a2d31);padding-top:10px}
+summary{cursor:pointer;font-weight:700;font-size:17px}
+.legend{display:grid;grid-template-columns:repeat(auto-fit,minmax(15em,1fr));gap:2px 28px;margin:12px 0}
+.legend div{display:flex;gap:10px;align-items:baseline;padding:3px 0;border-bottom:1px solid light-dark(#d9dce0,#222428)}
+kbd{font:600 14px "Share Tech Mono",monospace;background:light-dark(#fff,#1d1f23);border:1px solid light-dark(#c3c8ce,#363a40);border-bottom-width:2px;border-radius:5px;padding:0 6px;white-space:nowrap}
+.legend span{color:var(--muted)}
+.notes{margin:8px 0 0;padding-left:18px;color:var(--muted);max-width:70ch}
+.notes li{margin:3px 0}
+.ff{color:light-dark(#a8640a,var(--f));font-weight:700}.gg{color:light-dark(#1f6fc0,var(--g));font-weight:700}
+/* portrait: 12-column grid; function keys span 2, number pad keys span 3 */
+.keys{grid-template-columns:repeat(12,minmax(0,1fr));grid-template-rows:repeat(3,var(--fh,54px)) repeat(5,var(--nh,60px))}
+.cell{grid-row:var(--pr);grid-column:var(--pc)/span var(--pcs)}
+.cell.blank{display:none}
+.calc{max-width:480px;margin:0 auto}
+.lcd{grid-template-columns:minmax(0,1fr)}
+.stack{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media(max-height:720px){.keys{--fh:46px;--nh:52px}}
+/* wide: the 15C grid, 10 by 4, ENTER two rows tall */
+@media(orientation:landscape) and (min-width:640px){
+.wrap{padding-block:12px 24px}
+header{margin-bottom:10px}
+h1{font-size:clamp(24px,2.6vw,32px)}
+header p{font-size:15px}
+.calc{max-width:none;padding:clamp(10px,1.6vw,18px)}
+.keys{grid-template-columns:repeat(10,minmax(0,1fr));grid-template-rows:repeat(4,var(--kh,clamp(34px,calc((100dvh - 240px)/4),76px)))}
+.cell,.cap{min-height:0}
+.cell{position:relative}
+.cap{overflow:hidden}
+.fl{font-size:clamp(10px,calc(var(--kh,64px)*.19),12px);height:auto;line-height:1.15}
+.cap{font-size:clamp(13px,calc(var(--kh,64px)*.3),20px)}
+.cap.num{font-size:clamp(15px,calc(var(--kh,64px)*.36),25px)}
+.cap .gl{font-size:clamp(10px,calc(var(--kh,64px)*.18),12px);min-height:0;line-height:1.1}
+.cell.enter .cap{font-size:clamp(11px,calc(var(--kh,64px)*.28),19px)}
+.calc.tight .fl{position:absolute;top:3px;left:0;right:0;z-index:1;pointer-events:none}
+.calc.tight .cell.hasf .cap{padding-top:calc(clamp(10px,calc(var(--kh,64px)*.19),12px) + 4px)}
+.calc.tight .cell{gap:0}
+.lcd{padding:8px 14px;margin-bottom:12px}
+.x{font-size:clamp(28px,min(4.6vw,7vh),50px)}
+.cell{grid-row:var(--wr)/span var(--wrs,1);grid-column:var(--wc)}
+.cell.blank{display:flex}
+.cell.enter .pl{writing-mode:vertical-rl;text-orientation:upright;letter-spacing:-.05em;font-size:.95em}
+.lcd{grid-template-columns:minmax(0,1fr) minmax(0,2.2fr)}
+.stack{grid-template-columns:repeat(2,minmax(0,1fr));align-content:center}
+}
+@media(orientation:landscape) and (max-height:500px){header p,.below{display:none}.wrap{padding-block:8px}header{margin-bottom:8px}h1{font-size:22px}}
+@media(orientation:landscape) and (max-height:430px){
+header{display:none}
+.wrap{padding-block:6px}
+.calc{padding:8px;border-radius:12px;--gap:6px}
+.lcd{padding:5px 10px;margin-bottom:8px;gap:2px 14px}
+.stack{font-size:12px}
+.ann{font-size:11px;min-height:13px}
+.x{font-size:26px}
+}
+@media(prefers-reduced-motion:reduce){.x.blink{animation:none}.cap{transition:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>RPN calculator</h1>
+    <p>Four-level stack, patterned after the 15C. Nothing is kept; reload to start fresh.</p>
+  </header>
+  <div class="calc" id="calc">
+    <div class="lcd" id="lcd" title="Click to copy X" role="group" aria-label="Display">
+      <div class="stack" id="stack"></div>
+      <div class="main">
+        <div class="ann" id="ann"></div>
+        <div class="x" id="x" aria-live="polite"><span class="mx">0.0000</span><span class="ex"></span></div>
+      </div>
+    </div>
+    <div class="keys" id="keys"></div>
+  </div>
+  <div class="below">
+    <div class="regs" id="regs" hidden></div>
+    <details id="help">
+      <summary>Keyboard shortcuts and notes</summary>
+      <div class="legend">
+        <div><kbd>0</kbd>–<kbd>9</kbd> <kbd>.</kbd><span>digits</span></div>
+        <div><kbd>Enter</kbd><span>ENTER</span></div>
+        <div><kbd>+</kbd> <kbd>-</kbd> <kbd>*</kbd> <kbd>/</kbd><span>arithmetic</span></div>
+        <div><kbd>Backspace</kbd><span>← (deletes a digit, else clears X)</span></div>
+        <div><kbd>Esc</kbd><span>CLx, or cancel f, g, STO, RCL</span></div>
+        <div><kbd>Delete</kbd><span>clear stack and registers</span></div>
+        <div><kbd>n</kbd><span>CHS</span></div>
+        <div><kbd>e</kbd><span>EEX</span></div>
+        <div><kbd>x</kbd><span>x⇄y</span></div>
+        <div><kbd>r</kbd> <kbd>R</kbd><span>R↓ and R↑</span></div>
+        <div><kbd>a</kbd><span>LSTx</span></div>
+        <div><kbd>u</kbd> <kbd>Ctrl Z</kbd><span>undo</span></div>
+        <div><kbd>q</kbd> <kbd>Q</kbd><span>√x and x²</span></div>
+        <div><kbd>i</kbd><span>1/x</span></div>
+        <div><kbd>^</kbd><span>yˣ</span></div>
+        <div><kbd>E</kbd> <kbd>D</kbd><span>eˣ and 10ˣ</span></div>
+        <div><kbd>l</kbd> <kbd>L</kbd><span>LN and LOG</span></div>
+        <div><kbd>%</kbd> <kbd>!</kbd><span>percent and x!</span></div>
+        <div><kbd>p</kbd><span>π</span></div>
+        <div><kbd>s</kbd> <kbd>c</kbd> <kbd>t</kbd><span>SIN COS TAN</span></div>
+        <div><kbd>S</kbd> <kbd>C</kbd> <kbd>T</kbd><span>their inverses</span></div>
+        <div><kbd>h</kbd> <kbd>H</kbd><span>HYP and HYP⁻¹, then s, c or t</span></div>
+        <div><kbd>d</kbd><span>cycle DEG, RAD, GRD</span></div>
+        <div><kbd>&gt;</kbd> <kbd>&lt;</kbd><span>STO and RCL, then a digit</span></div>
+        <div><kbd>f</kbd> <kbd>g</kbd><span>shift keys</span></div>
+      </div>
+      <ul class="notes">
+        <li><span class="ff">f</span> picks the amber label above a key; <span class="gg">g</span> picks the blue label on its lower edge.</li>
+        <li>ENTER copies X into Y and lets the next number replace X, as on the 15C. The stack drops after a two-number operation and T is copied down.</li>
+        <li>STO then + − × or ÷ then a digit does register arithmetic; RCL works the same way on X.</li>
+        <li>f FIX, SCI or ENG then a digit sets the display format. Results round only on screen; RND rounds X to what you see.</li>
+        <li>Click the display to copy X. Paste a number with Ctrl+V or ⌘V.</li>
+        <li>Error 0 means the operation isn't defined for those numbers; the next key clears it and leaves the stack as it was.</li>
+        <li>The blank keys stand where the 15C has programming and statistics keys, which this calculator leaves out.</li>
+      </ul>
+    </details>
+  </div>
+</div>
+
+<script>
+{
+// RPN engine (pure, no DOM). Exposes makeCalc().
+const MAXV = 9.999999999e99;
+function makeCalc() {
+  const fresh = () => ({ st: [0, 0, 0, 0], last: 0, regs: Array(10).fill(0), lift: true, entry: null, shift: null, pend: null, angle: 'DEG', mode: 'FIX', n: 4, error: false, over: false });
+  let s = fresh();
+  let hist = [];
+  const clone = o => JSON.parse(JSON.stringify(o));
+  class CalcErr extends Error {}
+  const err = () => { throw new CalcErr(); };
+
+  const toRad = x => s.angle === 'DEG' ? x * Math.PI / 180 : s.angle === 'GRD' ? x * Math.PI / 200 : x;
+  const fromRad = x => s.angle === 'DEG' ? x * 180 / Math.PI : s.angle === 'GRD' ? x * 200 / Math.PI : x;
+  const quarter = () => s.angle === 'DEG' ? 90 : s.angle === 'GRD' ? 100 : null;
+  function trig(fn, x) {
+    const q = quarter();
+    if (q) {
+      let r = ((x % (4 * q)) + 4 * q) % (4 * q);
+      if (Math.abs(r / q - Math.round(r / q)) < 1e-12) {
+        const k = Math.round(r / q) % 4;
+        if (fn === 'sin') return [0, 1, 0, -1][k];
+        if (fn === 'cos') return [1, 0, -1, 0][k];
+        if (k === 1 || k === 3) err();
+        return 0;
+      }
+    }
+    return Math[fn](toRad(x));
+  }
+  function gamma(z) {
+    if (z < 0.5) return Math.PI / (Math.sin(Math.PI * z) * gamma(1 - z));
+    const g = 7, c = [0.99999999999980993, 676.5203681218851, -1259.1392167224028, 771.32342877765313, -176.61502916214059, 12.507343278686905, -0.13857109526572012, 9.9843695780195716e-6, 1.5056327351493116e-7];
+    z -= 1; let a = c[0]; const t = z + g + 0.5;
+    for (let i = 1; i < 9; i++) a += c[i] / (z + i);
+    return Math.sqrt(2 * Math.PI) * Math.pow(t, z + 0.5) * Math.exp(-t) * a;
+  }
+  function fact(x) {
+    if (Number.isInteger(x)) {
+      if (x < 0) err();
+      let r = 1; for (let i = 2; i <= x && r < Infinity; i++) r *= i; return r;
+    }
+    return gamma(x + 1);
+  }
+  function perm(y, x) {
+    if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x > y) err();
+    let r = 1; for (let i = 0; i < x && r < Infinity; i++) r *= (y - i); return r;
+  }
+  function comb(y, x) {
+    perm(y, x); x = Math.min(x, y - x);
+    let r = 1; for (let i = 1; i <= x; i++) r = r * (y - x + i) / i; return Math.round(r) === r || r > 1e15 ? r : Math.round(r);
+  }
+  function toHMS(x) {
+    const sg = x < 0 ? -1 : 1; let ts = Math.round(Math.abs(x) * 3600 * 1e6) / 1e6;
+    const h = Math.floor(ts / 3600); ts -= h * 3600; const m = Math.floor(ts / 60); const sec = ts - m * 60;
+    return sg * (h + m / 100 + sec / 10000);
+  }
+  function toH(x) {
+    const sg = x < 0 ? -1 : 1; const a = Math.abs(x); const h = Math.trunc(a);
+    const f = (a - h) * 100; const m = Math.floor(f + 1e-9); const sec = (f - m) * 100;
+    return sg * (h + m / 60 + sec / 3600);
+  }
+  const pow = (y, x) => {
+    if (y === 0 && x <= 0) err();
+    if (y < 0 && !Number.isInteger(x)) err();
+    return Math.pow(y, x);
+  };
+
+  const UN = {
+    sqrt: x => x < 0 ? err() : Math.sqrt(x), sq: x => x * x,
+    exp: x => Math.exp(x), ln: x => x <= 0 ? err() : Math.log(x),
+    tenx: x => Math.pow(10, x), log: x => x <= 0 ? err() : Math.log10(x),
+    inv: x => x === 0 ? err() : 1 / x, abs: x => Math.abs(x),
+    sin: x => trig('sin', x), cos: x => trig('cos', x), tan: x => trig('tan', x),
+    asin: x => Math.abs(x) > 1 ? err() : fromRad(Math.asin(x)), acos: x => Math.abs(x) > 1 ? err() : fromRad(Math.acos(x)), atan: x => fromRad(Math.atan(x)),
+    sinh: Math.sinh, cosh: Math.cosh, tanh: Math.tanh,
+    asinh: Math.asinh, acosh: x => x < 1 ? err() : Math.acosh(x), atanh: x => Math.abs(x) >= 1 ? err() : Math.atanh(x),
+    frac: x => x - Math.trunc(x), int: x => Math.trunc(x), fact,
+    toHMS, toH, toRAD: x => x * Math.PI / 180, toDEG: x => x * 180 / Math.PI,
+  };
+  const BIN = {
+    add: (y, x) => y + x, sub: (y, x) => y - x, mul: (y, x) => y * x, div: (y, x) => x === 0 ? err() : y / x,
+    pow, perm, comb,
+  };
+
+  const X = () => s.st[0];
+  function clean(r) {
+    if (Number.isNaN(r)) err();
+    if (Math.abs(r) > MAXV) { s.over = true; return r > 0 ? MAXV : -MAXV; }
+    if (Math.abs(r) < 1e-99) return 0;
+    return r;
+  }
+  function endEntry() { s.entry = null; }
+  function liftStack() { s.st = [s.st[0], s.st[0], s.st[1], s.st[2]]; }
+  function push(v) { endEntry(); if (s.lift) liftStack(); s.st[0] = clean(v); s.lift = true; }
+  function unary(fn) { endEntry(); const x = X(); const r = clean(fn(x)); s.last = x; s.st[0] = r; s.lift = true; }
+  function binary(fn) { endEntry(); const [x, y, z, t] = s.st; const r = clean(fn(y, x)); s.last = x; s.st = [r, z, t, t]; s.lift = true; }
+
+  // digit entry
+  function entryVal(e) {
+    const m = e.m === '' || e.m === '.' ? '0' : e.m;
+    return parseFloat((e.neg ? '-' : '') + m + (e.e !== null ? 'e' + (e.eneg ? '-' : '') + (e.e || '0') : ''));
+  }
+  function startEntry() {
+    if (!s.entry) { if (s.lift) liftStack(); s.entry = { m: '', neg: false, e: null, eneg: false }; s.lift = true; }
+    return s.entry;
+  }
+  function setEntryX() { s.st[0] = clean(entryVal(s.entry)); }
+  function digit(d) {
+    const e = startEntry();
+    if (e.e !== null) e.e = (e.e + d).slice(-2);
+    else if (e.m.replace(/\D/g, '').length < 10) e.m = (e.m === '0' ? '' : e.m) + d;
+    setEntryX();
+  }
+
+  const ACT = {
+    dot() { const e = startEntry(); if (e.e === null && !e.m.includes('.')) e.m = (e.m || '0') + '.'; setEntryX(); },
+    eex() { const e = startEntry(); if (e.e === null) { if (!/[1-9]/.test(e.m)) e.m = '1'; e.e = ''; } setEntryX(); },
+    chs() {
+      if (s.entry) { const e = s.entry; if (e.e !== null) e.eneg = !e.eneg; else e.neg = !e.neg; setEntryX(); }
+      else s.st[0] = -X();
+    },
+    bsp() {
+      const e = s.entry;
+      if (!e) return ACT.clx();
+      if (e.e !== null) { if (e.e === '') { e.e = null; e.eneg = false; } else e.e = e.e.slice(0, -1); }
+      else e.m = e.m.slice(0, -1);
+      if (e.e === null && e.m === '') { s.entry = null; s.st[0] = 0; s.lift = false; return; }
+      setEntryX();
+    },
+    clx() { endEntry(); s.st[0] = 0; s.lift = false; },
+    enter() { endEntry(); liftStack(); s.lift = false; },
+    rdn() { endEntry(); const [x, y, z, t] = s.st; s.st = [y, z, t, x]; s.lift = true; },
+    rup() { endEntry(); const [x, y, z, t] = s.st; s.st = [t, x, y, z]; s.lift = true; },
+    swap() { endEntry(); const [x, y, z, t] = s.st; s.st = [y, x, z, t]; s.lift = true; },
+    lastx() { push(s.last); },
+    pi() { push(Math.PI); },
+    ranno() { push(Math.random()); },
+    pct() { endEntry(); const x = X(); const r = clean(s.st[1] * x / 100); s.last = x; s.st[0] = r; s.lift = true; },
+    dpct() { endEntry(); const x = X(), y = s.st[1]; if (y === 0) err(); const r = clean(100 * (x - y) / y); s.last = x; s.st[0] = r; s.lift = true; },
+    rnd() { endEntry(); const x = X(); s.last = x; s.st[0] = parseFloat(plainText(x).replace(/,/g, '')); s.lift = true; },
+    toP() { endEntry(); const [x, y, z, t] = s.st; s.last = x; s.st = [clean(Math.hypot(x, y)), clean(fromRad(Math.atan2(y, x))), z, t]; s.lift = true; },
+    toR() { endEntry(); const [r, th, z, t] = s.st; s.last = r; s.st = [clean(r * trig('cos', th)), clean(r * trig('sin', th)), z, t]; s.lift = true; },
+    deg() { s.angle = 'DEG'; }, rad() { s.angle = 'RAD'; }, grd() { s.angle = 'GRD'; },
+    angle() { s.angle = { DEG: 'RAD', RAD: 'GRD', GRD: 'DEG' }[s.angle]; },
+    fix() { endEntry(); s.pend = { k: 'FIX' }; }, sci() { endEntry(); s.pend = { k: 'SCI' }; }, eng() { endEntry(); s.pend = { k: 'ENG' }; },
+    sto() { endEntry(); s.pend = { k: 'STO', op: null }; }, rcl() { endEntry(); s.pend = { k: 'RCL', op: null }; },
+    hyp() { s.pend = { k: 'HYP' }; }, ahyp() { s.pend = { k: 'HYP⁻¹' }; },
+    clr() { const keep = { angle: s.angle, mode: s.mode, n: s.n }; s = Object.assign(fresh(), keep); },
+  };
+  for (const k in UN) ACT[k] = () => unary(UN[k]);
+  for (const k in BIN) ACT[k] = () => binary(BIN[k]);
+  for (let d = 0; d <= 9; d++) ACT['d' + d] = () => digit(String(d));
+
+  // Physical keys: primary / f / g actions
+  const KEYS = {
+    sqrt: ['sqrt', null, 'sq'], exp: ['exp', null, 'ln'], tenx: ['tenx', null, 'log'], pow: ['pow', null, 'pct'], inv: ['inv', null, 'dpct'],
+    chs: ['chs', null, 'abs'], k7: ['d7', 'fix', 'deg'], k8: ['d8', 'sci', 'rad'], k9: ['d9', 'eng', 'grd'], div: ['div', null, null],
+    hyp: ['hyp', null, 'ahyp'], sin: ['sin', null, 'asin'], cos: ['cos', null, 'acos'], tan: ['tan', null, 'atan'], eex: ['eex', null, 'pi'],
+    k4: ['d4', null, null], k5: ['d5', null, null], k6: ['d6', null, null], mul: ['mul', null, null],
+    undo: ['undo', null, null], rdn: ['rdn', null, 'rup'], swap: ['swap', null, 'rnd'], bsp: ['bsp', null, 'clx'], enter: ['enter', 'ranno', 'lastx'],
+    k1: ['d1', 'toR', 'toP'], k2: ['d2', 'toHMS', 'toH'], k3: ['d3', 'toRAD', 'toDEG'], sub: ['sub', null, null],
+    clr: ['clr', null, null], f: ['f', null, null], g: ['g', null, null], sto: ['sto', 'frac', 'int'], rcl: ['rcl', null, null],
+    k0: ['d0', 'fact', null], dot: ['dot', null, null], add: ['add', 'perm', 'comb'],
+  };
+
+  function runPending(act) {
+    const p = s.pend;
+    const dm = /^d(\d)$/.exec(act);
+    if (p.k === 'FIX' || p.k === 'SCI' || p.k === 'ENG') {
+      s.pend = null;
+      if (dm) { s.mode = p.k; s.n = +dm[1]; return true; }
+      return false;
+    }
+    if (p.k === 'STO' || p.k === 'RCL') {
+      if (['add', 'sub', 'mul', 'div'].includes(act)) { p.op = act; return true; }
+      s.pend = null;
+      if (!dm) return false;
+      const n = +dm[1];
+      if (p.k === 'STO') {
+        s.regs[n] = clean(p.op ? BIN[p.op](s.regs[n], X()) : X()); s.lift = true;
+      } else if (p.op) {
+        const x = X(); s.st[0] = clean(BIN[p.op](x, s.regs[n])); s.last = x; s.lift = true;
+      } else push(s.regs[n]);
+      return true;
+    }
+    if (p.k === 'HYP' || p.k === 'HYP⁻¹') {
+      s.pend = null;
+      if (['sin', 'cos', 'tan'].includes(act)) { ACT[(p.k === 'HYP' ? '' : 'a') + act + 'h'](); return true; }
+      return false;
+    }
+    s.pend = null; return false;
+  }
+
+  function act(a) {
+    if (a === 'undo') { if (hist.length) s = hist.pop(); return; }
+    if (s.error) { s.error = false; return; }
+    if (a === 'f' || a === 'g') { s.shift = s.shift === a ? null : a; return; }
+    hist.push(clone(s)); if (hist.length > 200) hist.shift();
+    const before = hist[hist.length - 1];
+    s.shift = null; s.over = false;
+    try {
+      if (s.pend) {
+        if (a === 'bsp') { s.pend = null; return; }
+        if (runPending(a)) return;
+      }
+      if (!ACT[a]) return;
+      ACT[a]();
+    } catch (e) {
+      if (!(e instanceof CalcErr)) throw e;
+      s = clone(before); s.shift = null; s.pend = null; s.error = true;
+    }
+  }
+  // press a physical key; shift chooses which of its three functions runs
+  function key(id) {
+    const k = KEYS[id]; if (!k) return;
+    if (s.error && id !== 'undo') { s.error = false; s.shift = null; return; }
+    if (s.pend && !(s.pend.k === 'HYP' || s.pend.k === 'HYP⁻¹') && /^d\d$/.test(k[0]) && id !== 'f' && id !== 'g') { s.shift = null; return act(k[0]); }
+    let a = k[0];
+    if (s.shift === 'f' && id !== 'f' && id !== 'g') a = k[1];
+    else if (s.shift === 'g' && id !== 'f' && id !== 'g') a = k[2];
+    if (!a) { s.shift = null; return; }
+    act(a);
+  }
+
+  // display formatting
+  function group(intStr) { return intStr.replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+  function fmt(x) {
+    if (x === 0 && s.mode === 'FIX') return { m: '0.' + '0'.repeat(Math.min(s.n, 9)), e: null };
+    const neg = x < 0, a = Math.abs(x); const sign = neg ? '-' : '';
+    const sci = (n) => {
+      if (a === 0) return { m: '0.' + '0'.repeat(n), e: '00' };
+      const [mm, ee] = a.toExponential(n).split('e'); const ev = +ee;
+      if (ev > 99) return { m: sign + '9.' + '9'.repeat(n), e: '99' };
+      return { m: sign + (n === 0 ? mm + '.' : mm), e: (ev < 0 ? '-' : '') + String(Math.abs(ev)).padStart(2, '0') };
+    };
+    if (s.mode === 'FIX') {
+      if (a >= 9999999999.5) return sci(Math.min(s.n, 6));
+      const intDigits = a < 1 ? 1 : Math.floor(Math.log10(a)) + 1;
+      const dec = Math.max(0, Math.min(s.n, 10 - intDigits));
+      const str = a.toFixed(dec);
+      if (parseFloat(str) === 0) return sci(Math.min(s.n, 6));
+      const [ip, fp] = str.split('.');
+      return { m: sign + group(ip) + '.' + (fp || ''), e: null };
+    }
+    if (s.mode === 'SCI') return sci(s.n);
+    // ENG
+    if (a === 0) return { m: '0.' + '0'.repeat(s.n), e: '00' };
+    const [mm, ee] = a.toExponential(s.n).split('e'); const ev = +ee;
+    if (ev > 99) return { m: sign + '9.' + '9'.repeat(s.n), e: '99' };
+    const e3 = Math.floor(ev / 3) * 3, sh = ev - e3;
+    let digs = mm.replace('.', ''); while (digs.length < sh + 1) digs += '0';
+    const m = digs.slice(0, sh + 1) + '.' + digs.slice(sh + 1);
+    return { m: sign + m, e: (e3 < 0 ? '-' : '') + String(Math.abs(e3)).padStart(2, '0') };
+  }
+  function plainText(x) { const f = fmt(x); return f.e === null ? f.m : f.m + 'e' + f.e; }
+  function xDisplay() {
+    if (s.error) return { m: 'Error 0', e: null };
+    const e = s.entry;
+    if (e) {
+      const parts = (e.m || '0').split('.');
+      const m = (e.neg ? '-' : '') + group(parts[0] || '0') + (e.m.includes('.') ? '.' + parts[1] : '');
+      return { m, e: e.e === null ? null : (e.eneg ? '-' : '') + e.e.padStart(2, '0') };
+    }
+    return fmt(X());
+  }
+  function paste(v) { if (!Number.isFinite(v)) return false; hist.push(clone(s)); s.shift = null; s.pend = null; s.error = false; push(v); return true; }
+
+  return {
+    key, act, paste, fmt, xDisplay, plainText,
+    get state() { return s; },
+    get canUndo() { return hist.length > 0; },
+    KEYS,
+  };
+}
+if (typeof module !== 'undefined') module.exports = { makeCalc };
+
+const calc = makeCalc();
+// id, primary, f, g, wide [row,col,rowspan], portrait [row,col,colspan], class
+const D = [
+ ['sqrt','√x','','x²',[1,1],[2,1,2]],['exp','eˣ','','LN',[1,2],[2,3,2]],['tenx','10ˣ','','LOG',[1,3],[2,5,2]],['pow','yˣ','','%',[1,4],[2,7,2]],['inv','1/x','','Δ%',[1,5],[2,9,2]],
+ ['chs','CHS','','ABS',[1,6],[2,11,2]],['k7','7','FIX','DEG',[1,7],[5,1,3],'num'],['k8','8','SCI','RAD',[1,8],[5,4,3],'num'],['k9','9','ENG','GRD',[1,9],[5,7,3],'num'],['div','÷','','',[1,10],[5,10,3]],
+ ['b1','','','',[2,1],null,'blank'],['hyp','HYP','','HYP⁻¹',[2,2],[3,3,2]],['sin','SIN','','SIN⁻¹',[2,3],[3,5,2]],['cos','COS','','COS⁻¹',[2,4],[3,7,2]],['tan','TAN','','TAN⁻¹',[2,5],[3,9,2]],
+ ['eex','EEX','','π',[2,6],[3,11,2]],['k4','4','','',[2,7],[6,1,3],'num'],['k5','5','','',[2,8],[6,4,3],'num'],['k6','6','','',[2,9],[6,7,3],'num'],['mul','×','','',[2,10],[6,10,3]],
+ ['undo','UNDO','','',[3,1],[3,1,2]],['b2','','','',[3,2],null,'blank'],['rdn','R↓','','R↑',[3,3],[1,9,2]],['swap','x⇄y','','RND',[3,4],[4,7,3]],['bsp','←','','CLx',[3,5],[4,10,3]],
+ ['enter','ENTER','RAN#','LSTx',[3,6,2],[4,1,6],'enter'],['k1','1','→R','→P',[3,7],[7,1,3],'num'],['k2','2','→H.MS','→H',[3,8],[7,4,3],'num'],['k3','3','→RAD','→DEG',[3,9],[7,7,3],'num'],['sub','−','','',[3,10],[7,10,3]],
+ ['clr','CLR','','',[4,1],[1,11,2]],['f','f','','',[4,2],[1,1,2],'kf'],['g','g','','',[4,3],[1,3,2],'kg'],['sto','STO','FRAC','INT',[4,4],[1,5,2]],['rcl','RCL','','',[4,5],[1,7,2]],
+ ['k0','0','x!','',[4,7],[8,1,6],'num'],['dot','.','','',[4,8],[8,7,3],'num'],['b3','','','',[4,9],null,'blank'],['add','+','Py,x','Cy,x',[4,10],[8,10,3]],
+];
+const keysEl = document.getElementById('keys');
+keysEl.innerHTML = D.map(([id,p,f,g,w,pt,cls='']) => {
+  const st = `--wr:${w[0]};--wc:${w[1]};--wrs:${w[2]||1};` + (pt ? `--pr:${pt[0]};--pc:${pt[1]};--pcs:${pt[2]};` : '');
+  const blank = cls === 'blank';
+  const lab = [p, f && 'f ' + f, g && 'g ' + g].filter(Boolean).join(', ');
+  const capCls = 'cap' + (cls === 'num' ? ' num' : '') + (cls === 'kf' ? ' kf' : '') + (cls === 'kg' ? ' kg' : '');
+  return `<div class="cell ${cls}${f ? ' hasf' : ''}" style="${st}"><span class="fl">${f}</span>` +
+    (blank ? `<div class="cap" aria-hidden="true"></div>` : `<button class="${capCls}" data-k="${id}" aria-label="${lab}"><span class="pl">${p}</span><span class="gl">${g}</span></button>`) + `</div>`;
+}).join('');
+const btn = {}; keysEl.querySelectorAll('button').forEach(b => btn[b.dataset.k] = b);
+// which button carries an action, for flashing keyboard presses
+const actKey = {}; for (const [id, k] of Object.entries(calc.KEYS)) k.forEach(a => { if (a && !actKey[a]) actKey[a] = id; });
+
+const $ = id => document.getElementById(id);
+const calcEl = $('calc'), xEl = $('x');
+let copied = 0;
+function line(label, v) { const f = calc.fmt(v); return `<div><b>${label}</b><span>${f.m}${f.e !== null ? ' ' + f.e : ''}</span></div>`; }
+function render() {
+  const s = calc.state;
+  const d = calc.xDisplay();
+  xEl.firstChild.textContent = d.m; xEl.lastChild.textContent = d.e ?? '';
+  if (s.over) { xEl.classList.remove('blink'); void xEl.offsetWidth; xEl.classList.add('blink'); }
+  $('stack').innerHTML = line('T', s.st[3]) + line('Z', s.st[2]) + line('Y', s.st[1]) + line('LSTx', s.last);
+  const pend = s.pend ? s.pend.k + (s.pend.op ? ' ' + { add: '+', sub: '−', mul: '×', div: '÷' }[s.pend.op] : '') + (/FIX|SCI|ENG|STO|RCL/.test(s.pend.k) ? ' _' : '') : '';
+  $('ann').innerHTML = `<span class="${s.shift === 'f' ? 'on' : ''}">${s.shift === 'f' ? 'f' : ''}</span><span class="on">${s.shift === 'g' ? 'g' : ''}</span><span class="on">${pend}</span><span class="on">${copied ? 'copied' : ''}</span><span class="sp">${s.angle}</span><span>${s.mode} ${s.n}</span>`;
+  if (s.shift) calcEl.dataset.shift = s.shift; else delete calcEl.dataset.shift;
+  const used = s.regs.map((v, i) => [i, v]).filter(([, v]) => v !== 0);
+  $('regs').hidden = !used.length;
+  $('regs').innerHTML = used.map(([i, v]) => { const f = calc.fmt(v); return `<span>R${i} ${f.m}${f.e !== null ? ' ' + f.e : ''}</span>`; }).join('');
+}
+function flash(id) { const b = btn[id]; if (!b) return; b.classList.add('press'); setTimeout(() => b.classList.remove('press'), 110); }
+keysEl.addEventListener('pointerdown', e => { if (e.target.closest('button')) e.preventDefault(); });
+keysEl.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; calc.key(b.dataset.k); render(); });
+
+const KB = { '.': 'dot', ',': 'dot', Enter: 'enter', '+': 'add', '-': 'sub', '*': 'mul', '/': 'div', Backspace: 'bsp', n: 'chs', e: 'eex', x: 'swap', r: 'rdn', f: 'f', g: 'g', u: 'undo' };
+for (let i = 0; i <= 9; i++) KB[i] = 'k' + i;
+const KA = { Escape: 'clx', Delete: 'clr', R: 'rup', a: 'lastx', '%': 'pct', q: 'sqrt', Q: 'sq', i: 'inv', '^': 'pow', E: 'exp', D: 'tenx', l: 'ln', L: 'log', '!': 'fact', p: 'pi',
+  s: 'sin', c: 'cos', t: 'tan', S: 'asin', C: 'acos', T: 'atan', h: 'hyp', H: 'ahyp', d: 'angle', '>': 'sto', '<': 'rcl' };
+document.addEventListener('keydown', e => {
+  if (e.target.closest && e.target.closest('summary')) return;
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'z') { e.preventDefault(); calc.act('undo'); flash('undo'); render(); return; }
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const s = calc.state;
+  if (e.key === 'Escape' && (s.shift || s.pend)) { e.preventDefault(); s.shift = null; s.pend = null; render(); return; }
+  if (KB[e.key]) { e.preventDefault(); calc.key(KB[e.key]); flash(KB[e.key]); render(); return; }
+  if (KA[e.key]) { e.preventDefault(); calc.act(KA[e.key]); flash(actKey[KA[e.key]]); render(); }
+});
+$('lcd').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(String(calc.state.st[0])); copied = 1; render(); setTimeout(() => { copied = 0; render(); }, 1200); } catch (_) {}
+});
+document.addEventListener('paste', e => {
+  const t = (e.clipboardData && e.clipboardData.getData('text') || '').trim().replace(/[,\s]/g, '');
+  if (/^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(t) && calc.paste(parseFloat(t))) { e.preventDefault(); render(); }
+});
+try { if (matchMedia('(hover:hover) and (min-width:900px)').matches) $('help').open = true; } catch (_) {}
+render();
+// wide mode: size key rows from the height actually visible, so the whole calculator fits
+const wideMQ = window.matchMedia ? matchMedia('(orientation:landscape) and (min-width:640px)') : { matches: false };
+function fit() {
+  calcEl.style.zoom = ''; keysEl.style.removeProperty('--kh'); calcEl.classList.remove('tight');
+  if (!wideMQ.matches) return;
+  const H = Math.min(innerHeight, window.visualViewport ? visualViewport.height : innerHeight);
+  const gap = parseFloat(getComputedStyle(keysEl).rowGap) || 0;
+  const kr = keysEl.getBoundingClientRect(), cr = calcEl.getBoundingClientRect();
+  const above = kr.top + scrollY, below = cr.bottom - kr.bottom;
+  const kh = Math.max(30, Math.min(76, Math.floor((H - above - below - 8 - 3 * gap) / 4)));
+  keysEl.style.setProperty('--kh', kh + 'px');
+  if (kh < 56) calcEl.classList.add('tight');
+  const c2 = calcEl.getBoundingClientRect(), top = c2.top + scrollY;
+  if (top + c2.height + 6 > H) calcEl.style.zoom = String(Math.max(0.5, (H - 6 - top) / c2.height));
+}
+let fitT = 0;
+const refit = () => { cancelAnimationFrame(fitT); fitT = requestAnimationFrame(fit); };
+addEventListener('resize', refit);
+if (window.visualViewport) visualViewport.addEventListener('resize', refit);
+if (wideMQ.addEventListener) wideMQ.addEventListener('change', refit);
+try { document.fonts.ready.then(refit); } catch (_) {}
+fit();
+}
+</script>
+</body>
+</html>
